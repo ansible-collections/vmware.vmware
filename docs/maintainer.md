@@ -24,9 +24,11 @@ Once the PR has been merged:
 
 ### Supporting Ansible Core Versions
 
-When a version of Ansible core is no longer supported by the repo, you need to update the documentation (`README.md`), remove the version from the GH workflows (`ansible-sanity.yml`, `ansible-unit.yml`), and update the minimum version in `meta/runtime.yml`. Deprecating a version is a major version change.
+The CI version matrices (units, sanity, certification) are maintained centrally in [eco-ansible-content/collections-standards](https://github.com/eco-ansible-content/collections-standards). New releases of the shared workflows arrive as Dependabot pull requests against the pinned commit SHA — merge those promptly to keep version coverage current.
 
-When you are ready to add a new version of Ansible core, you need to add it to the GH workflows (`ansible-sanity.yml`, `ansible-unit.yml`). Supporting a new version is a minor version change.
+When a version of Ansible core is no longer supported by the repo, you need to update the documentation (`README.md`) and update the minimum version in `meta/runtime.yml`. Deprecating a version is a major version change.
+
+When you are ready to add a new version of Ansible core, you only need to update the documentation (`README.md`) and, if it becomes the new minimum, `meta/runtime.yml`. Supporting a new version is a minor version change.
 
 ## Testing
 
