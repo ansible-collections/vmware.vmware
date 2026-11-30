@@ -7,14 +7,14 @@ Project: [ansible-collections_vmware.vmware](https://sonarcloud.io/project/overv
 ## Configuration
 
 - **`sonar-project.properties`** at the repository root defines project keys, source paths, and coverage report location.
-- **`.github/workflows/ansible-unit.yml`** — unit matrix; one cell uploads artifact **`coverage`** (no Sonar token in this workflow).
-- **`.github/workflows/sonarcloud.yml`** — fork-safe **`workflow_run`** follow-up ([amazon.aws](https://github.com/ansible-collections/amazon.aws/blob/main/.github/workflows/sonarcloud.yml) pattern).
+- **`.github/workflows/units.yml`** — calls the shared [collections-standards](https://github.com/eco-ansible-content/collections-standards) units workflow (pinned to a release commit SHA); it installs the collection, runs `ansible-test units` across the ansible-core/Python matrix, and publishes a coverage artifact (no Sonar token in this workflow).
+- **`.github/workflows/sonarcloud.yml`** — calls the shared collections-standards SonarCloud workflow; fork-safe **`workflow_run`** follow-up.
 
 Flow:
 
-1. **Units** (`pull_request` / `push`) — matrix runs tests; Python 3.12 / ansible-core 2.20 cell uploads `coverage.xml`.
+1. **Units** (`pull_request` / `push`) — shared workflow runs the unit matrix and publishes a coverage artifact.
 2. **unit-check** — branch-protection gate; all matrix jobs must pass.
-3. **SonarCloud** — triggered when **Units** completes successfully; downloads coverage from that run, checks out `workflow_run.head_sha`, runs SonarScanner with the org secret.
+3. **SonarCloud** — triggered when **Units** completes successfully; the shared workflow downloads the coverage artifact from that run and analyzes `workflow_run.head_sha` with the org secret.
 
 ## Org secret
 
