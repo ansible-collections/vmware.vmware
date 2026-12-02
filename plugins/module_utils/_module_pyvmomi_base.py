@@ -15,7 +15,10 @@ except ImportError:
     pass
     # handled in base class
 
+from ansible.module_utils.common.text.converters import to_native
+
 from ansible_collections.vmware.vmware.plugins.module_utils.clients.pyvmomi import PyvmomiClient
+from ansible_collections.vmware.vmware.plugins.module_utils._vsphere_tasks import RunningTaskMonitor, TaskError
 from ansible_collections.vmware.vmware.plugins.module_utils._folder_paths import format_folder_path_as_vm_fq_path
 
 
@@ -367,3 +370,54 @@ class ModulePyvmomiBase(PyvmomiClient):
                 continue
 
         return datastore
+
+    def run_and_wait_for_task(self, task_func, task_display_name, task_kwargs=None, timeout=None, exceptions_fatal=True):
+        """
+        Check mode safe helper method to create and run a vSphere task.
+        """
+        if self.module.check_mode:
+            # dont run the task, just return a fake result
+            return {"result": None}
+
+        if task_kwargs is None:
+            task_kwargs = dict()
+
+        try:
+            task = task_func(**task_kwargs)
+            _, task_result = RunningTaskMonitor(task).wait_for_completion(  # pylint: disable=disallowed-name
+                timeout=timeout
+            )
+        except Exception as e:
+            if exceptions_fatal:
+                self._fail_with_task_error(task_exception=e, task_display_name=task_display_name)
+            else:
+                raise e
+
+        return task_result
+
+    def _fail_with_task_error(self, task_exception, task_display_name):
+        error_prefix = "vSphere task '%s' failed" % task_display_name
+
+        try:
+            raise task_exception
+        except TaskError as e:
+            self.module.fail_json(
+                msg="%s: %s" % (error_prefix, to_native(e)),
+                error_code="TASK_ERROR",
+                error_type=str(type(getattr(e, 'parent_error', e))),
+                error_raw=to_native(e),
+            )
+        except (vmodl.RuntimeFault, vim.fault.VimFault) as e:
+            self.module.fail_json(
+                msg="%s: %s" % (error_prefix, e.msg),
+                error_code="VIM_FAULT",
+                error_type=str(type(e)),
+                error_raw=to_native(e),
+            )
+        except Exception as e:
+            self.module.fail_json(
+                msg="%s: %s" % (error_prefix, e),
+                error_code="UNHANDLED_EXCEPTION",
+                error_type=str(type(e)),
+                error_raw=to_native(e),
+            )

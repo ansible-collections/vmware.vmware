@@ -35,7 +35,7 @@ class RunningTaskMonitor():
     def __init__(self, task):
         self.task = task
 
-    def wait_for_completion(self, max_backoff=64, timeout=3600, vm=None, answers=None):
+    def wait_for_completion(self, max_backoff=64, timeout=None, vm=None, answers=None):
         """
         Wait for given task using exponential back-off algorithm.
 
@@ -50,6 +50,8 @@ class RunningTaskMonitor():
         failure_counter = 0
         start_time = time.time()
         question_handler = VmQuestionHandler(vm, answers)
+        if timeout is None:
+            timeout = 3600
 
         while True:
             if vm:
