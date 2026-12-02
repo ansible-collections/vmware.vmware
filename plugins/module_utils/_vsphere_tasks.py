@@ -42,7 +42,7 @@ class RunningTaskMonitor():
         Args:
             task: VMware task object
             max_backoff: Maximum amount of sleep time in seconds
-            timeout: Timeout for the given task in seconds
+            timeout: Timeout for the given task in seconds. If None, defaults to 3600
 
         Returns: Tuple with True and result for successful task
         Raises: TaskError on failure

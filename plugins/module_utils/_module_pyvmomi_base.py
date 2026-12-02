@@ -373,7 +373,21 @@ class ModulePyvmomiBase(PyvmomiClient):
 
     def run_and_wait_for_task(self, task_func, task_display_name, task_kwargs=None, timeout=None, exceptions_fatal=True):
         """
-        Check mode safe helper method to create and run a vSphere task.
+        Check mode safe helper method to create and run a vSphere task, then wait for it to complete.
+        In check mode, the task function is not called and a placeholder result is returned instead.
+        Args:
+            task_func: The pyvmomi method that creates the task, for example vm.PowerOnVM_Task. This
+                       should be the method itself, not the result of calling it
+            task_display_name: A human readable name for the task, used in error messages. For example,
+                               'add host myhost' results in "vSphere task 'add host myhost' failed: ..."
+            task_kwargs: Optional dict of keyword arguments to pass to task_func
+            timeout: Optional timeout in seconds to wait for the task to complete. If not provided, the
+                     default timeout from RunningTaskMonitor.wait_for_completion is used
+            exceptions_fatal: If true, any exception raised while creating or waiting for the task will cause
+                              the module to fail. If false, the exception is raised to the caller instead
+        Returns:
+            dict. The task result info. The task result object is stored in the 'result' key. In check mode,
+            this is {"result": None}
         """
         if self.module.check_mode:
             # dont run the task, just return a fake result
@@ -396,6 +410,15 @@ class ModulePyvmomiBase(PyvmomiClient):
         return task_result
 
     def _fail_with_task_error(self, task_exception, task_display_name):
+        """
+        Helper function for run_and_wait_for_task. Fails the module with an error message and details
+        that match the type of exception that was raised while running a vSphere task.
+        Args:
+            task_exception: The exception that was raised while creating or waiting for the task
+            task_display_name: A human readable name for the task, used in the error message
+        Returns:
+            None. This method always calls module.fail_json
+        """
         error_prefix = "vSphere task '%s' failed" % task_display_name
 
         try:
