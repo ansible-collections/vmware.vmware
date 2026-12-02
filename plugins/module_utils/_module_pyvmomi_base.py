@@ -15,7 +15,10 @@ except ImportError:
     pass
     # handled in base class
 
+from ansible.module_utils.common.text.converters import to_native
+
 from ansible_collections.vmware.vmware.plugins.module_utils.clients.pyvmomi import PyvmomiClient
+from ansible_collections.vmware.vmware.plugins.module_utils._vsphere_tasks import RunningTaskMonitor, TaskError
 from ansible_collections.vmware.vmware.plugins.module_utils._folder_paths import format_folder_path_as_vm_fq_path
 
 
@@ -367,3 +370,77 @@ class ModulePyvmomiBase(PyvmomiClient):
                 continue
 
         return datastore
+
+    def run_and_wait_for_task(self, task_func, task_display_name, task_kwargs=None, timeout=None, exceptions_fatal=True):
+        """
+        Check mode safe helper method to create and run a vSphere task, then wait for it to complete.
+        In check mode, the task function is not called and a placeholder result is returned instead.
+        Args:
+            task_func: The pyvmomi method that creates the task, for example vm.PowerOnVM_Task. This
+                       should be the method itself, not the result of calling it
+            task_display_name: A human readable name for the task, used in error messages. For example,
+                               'add host myhost' results in "vSphere task 'add host myhost' failed: ..."
+            task_kwargs: Optional dict of keyword arguments to pass to task_func
+            timeout: Optional timeout in seconds to wait for the task to complete. If not provided, the
+                     default timeout from RunningTaskMonitor.wait_for_completion is used
+            exceptions_fatal: If true, any exception raised while creating or waiting for the task will cause
+                              the module to fail. If false, the exception is raised to the caller instead
+        Returns:
+            dict. The task result info. The task result object is stored in the 'result' key. In check mode,
+            this is {"result": None}
+        """
+        if self.module.check_mode:
+            # dont run the task, just return a fake result
+            return {"result": None}
+
+        if task_kwargs is None:
+            task_kwargs = dict()
+
+        try:
+            task = task_func(**task_kwargs)
+            _, task_result = RunningTaskMonitor(task).wait_for_completion(  # pylint: disable=disallowed-name
+                timeout=timeout
+            )
+        except Exception as e:
+            if exceptions_fatal:
+                self._fail_with_task_error(task_exception=e, task_display_name=task_display_name)
+            else:
+                raise e
+
+        return task_result
+
+    def _fail_with_task_error(self, task_exception, task_display_name):
+        """
+        Helper function for run_and_wait_for_task. Fails the module with an error message and details
+        that match the type of exception that was raised while running a vSphere task.
+        Args:
+            task_exception: The exception that was raised while creating or waiting for the task
+            task_display_name: A human readable name for the task, used in the error message
+        Returns:
+            None. This method always calls module.fail_json
+        """
+        error_prefix = "vSphere task '%s' failed" % task_display_name
+
+        try:
+            raise task_exception
+        except TaskError as e:
+            self.module.fail_json(
+                msg="%s: %s" % (error_prefix, to_native(e)),
+                error_code="TASK_ERROR",
+                error_type=str(type(getattr(e, 'parent_error', e))),
+                error_raw=to_native(e),
+            )
+        except (vmodl.RuntimeFault, vim.fault.VimFault) as e:
+            self.module.fail_json(
+                msg="%s: %s" % (error_prefix, e.msg),
+                error_code="VIM_FAULT",
+                error_type=str(type(e)),
+                error_raw=to_native(e),
+            )
+        except Exception as e:
+            self.module.fail_json(
+                msg="%s: %s" % (error_prefix, e),
+                error_code="UNHANDLED_EXCEPTION",
+                error_type=str(type(e)),
+                error_raw=to_native(e),
+            )

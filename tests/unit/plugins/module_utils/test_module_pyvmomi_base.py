@@ -5,9 +5,10 @@ from ansible_collections.vmware.vmware.plugins.module_utils._module_pyvmomi_base
 from ansible_collections.vmware.vmware.plugins.module_utils.clients.pyvmomi import (
     PyvmomiClient
 )
+from ansible_collections.vmware.vmware.plugins.module_utils._vsphere_tasks import TaskError
 from ...common.utils import set_module_args, fail_json, AnsibleFailJson
-from ...common.vmware_object_mocks import create_mock_vsphere_object
-from pyVmomi import vim
+from ...common.vmware_object_mocks import create_mock_vsphere_object, MockVsphereTask
+from pyVmomi import vim, vmodl
 import pytest
 from unittest.mock import ANY
 
@@ -19,6 +20,7 @@ class TestModulePyvmomiBase():
         with set_module_args():
             module = mocker.Mock()
             module.fail_json = fail_json
+            module.check_mode = False
             module.params = {"hostname": "a", "username": "b", "password": "c"}
             self.base = ModulePyvmomiBase(module=module)
 
@@ -298,3 +300,81 @@ class TestModulePyvmomiBase():
         with pytest.raises(AnsibleFailJson) as e:
             self.base.get_vms_using_params(fail_on_missing=True)
             assert e.msg.startswith("Unrecognized name_match option")
+
+    def test_run_and_wait_for_task_check_mode(self, mocker):
+        self.__prepare(mocker)
+        self.base.module.check_mode = True
+        task_func = mocker.Mock()
+
+        assert self.base.run_and_wait_for_task(task_func, 'foo', task_kwargs={'a': 1}) == {"result": None}
+        task_func.assert_not_called()
+
+    def test_run_and_wait_for_task_success(self, mocker):
+        self.__prepare(mocker)
+        task_func = mocker.Mock(return_value=MockVsphereTask())
+
+        result = self.base.run_and_wait_for_task(task_func, 'foo', task_kwargs={'a': 1, 'b': None})
+        task_func.assert_called_once_with(a=1, b=None)
+        assert result['result'] == 'result'
+        assert result['state'] == vim.TaskInfo.State.success
+
+        # no task kwargs
+        task_func.reset_mock()
+        self.base.run_and_wait_for_task(task_func, 'foo')
+        task_func.assert_called_once_with()
+
+    def test_run_and_wait_for_task_timeout_passthrough(self, mocker):
+        self.__prepare(mocker)
+        mock_wait = mocker.patch(
+            'ansible_collections.vmware.vmware.plugins.module_utils._module_pyvmomi_base.RunningTaskMonitor.wait_for_completion',
+            return_value=(True, {'result': 'foo'})
+        )
+
+        self.base.run_and_wait_for_task(mocker.Mock(), 'foo')
+        mock_wait.assert_called_once_with(timeout=None)
+
+        mock_wait.reset_mock()
+        self.base.run_and_wait_for_task(mocker.Mock(), 'foo', timeout=10)
+        mock_wait.assert_called_once_with(timeout=10)
+
+    def test_run_and_wait_for_task_exceptions_not_fatal(self, mocker):
+        self.__prepare(mocker)
+        task_func = mocker.Mock(side_effect=ValueError('boom'))
+
+        with pytest.raises(ValueError, match='boom'):
+            self.base.run_and_wait_for_task(task_func, 'foo', exceptions_fatal=False)
+
+    @pytest.mark.parametrize("exception, error_code, error_type", [
+        (TaskError('boom', parent_error=vim.fault.InvalidLogin()), 'TASK_ERROR', str(vim.fault.InvalidLogin)),
+        (TaskError('boom'), 'TASK_ERROR', str(TaskError)),
+        (vmodl.RuntimeFault(msg='boom'), 'VIM_FAULT', str(vmodl.RuntimeFault)),
+        (vim.fault.VimFault(msg='boom'), 'VIM_FAULT', str(vim.fault.VimFault)),
+        (ValueError('boom'), 'UNHANDLED_EXCEPTION', str(ValueError)),
+    ])
+    def test_run_and_wait_for_task_exceptions_fatal(self, mocker, exception, error_code, error_type):
+        self.__prepare(mocker)
+        task_func = mocker.Mock(side_effect=exception)
+
+        with pytest.raises(AnsibleFailJson) as e:
+            self.base.run_and_wait_for_task(task_func, 'my task')
+
+        result = e.value.args[0]
+        assert result['msg'] == "vSphere task 'my task' failed: boom"
+        assert result['error_code'] == error_code
+        assert result['error_type'] == error_type
+        assert 'boom' in result['error_raw']
+
+    def test_run_and_wait_for_task_failed_task(self, mocker):
+        self.__prepare(mocker)
+        task = MockVsphereTask()
+        task.info.state = vim.TaskInfo.State.error
+        task.info.error = vim.fault.InvalidLogin(msg='bad login')
+        task_func = mocker.Mock(return_value=task)
+
+        with pytest.raises(AnsibleFailJson) as e:
+            self.base.run_and_wait_for_task(task_func, 'my task')
+
+        result = e.value.args[0]
+        assert result['msg'] == "vSphere task 'my task' failed: bad login"
+        assert result['error_code'] == 'TASK_ERROR'
+        assert result['error_type'] == str(vim.fault.InvalidLogin)
