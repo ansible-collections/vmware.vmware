@@ -173,22 +173,17 @@ import socket
 import hashlib
 
 try:
-    from pyVmomi import vim, vmodl
+    from pyVmomi import vim
 except ImportError:
     pass
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.common.text.converters import to_native
 
 from ansible_collections.vmware.vmware.plugins.module_utils._module_pyvmomi_base import (
     ModulePyvmomiBase
 )
 from ansible_collections.vmware.vmware.plugins.module_utils.argument_spec import (
     base_argument_spec
-)
-from ansible_collections.vmware.vmware.plugins.module_utils._vsphere_tasks import (
-    TaskError,
-    RunningTaskMonitor
 )
 from ansible_collections.vmware.vmware.plugins.module_utils._folder_paths import (
     format_folder_path_as_host_fq_path
@@ -228,21 +223,6 @@ class VmwareHost(ModulePyvmomiBase):
         else:
             return True
 
-    def __run_and_wait_for_task(self, task, error_msg):
-        """
-            Helper method to run and wait for an arbitrary vCenter task
-        """
-        try:
-            _, task_result = RunningTaskMonitor(task).wait_for_completion()   # pylint: disable=disallowed-name
-        except (vmodl.RuntimeFault)as vmodl_fault:
-            self.module.fail_json(msg=to_native(vmodl_fault.msg))
-        except TaskError as task_e:
-            self.module.fail_json(msg="ESXi task failed to complete due to: %s" % to_native(task_e))
-        except Exception as generic_exc:
-            self.module.fail_json(msg="%s due to exception %s" % (error_msg, to_native(generic_exc)))
-
-        return task_result
-
     def create_host_connect_spec(self):
         """
             Function to create a host connection spec based on user params
@@ -278,16 +258,22 @@ class VmwareHost(ModulePyvmomiBase):
 
     def add_host(self):
         host_connect_spec = self.create_host_connect_spec()
-        _kwargs = {'spec': host_connect_spec, 'license': None}
+        task_kwargs = {'spec': host_connect_spec, 'license': None}
         if self.folder:
-            task = self.folder.AddStandaloneHost(**_kwargs, addConnected=True, compResSpec=None)
+            task_func = self.folder.AddStandaloneHost
+            task_kwargs['compResSpec'] = None
+            task_kwargs['addConnected'] = True
         else:
-            task = self.cluster.AddHost_Task(**_kwargs, asConnected=True, resourcePool=None)
+            task_func = self.cluster.AddHost_Task
+            task_kwargs['resourcePool'] = None
+            task_kwargs['asConnected'] = True
 
-        task_result = self.__run_and_wait_for_task(
-            task=task,
-            error_msg="Failed to add host %s" % self.params['esxi_host_name']
+        task_result = self.run_and_wait_for_task(
+            task_func=task_func,
+            task_display_name="add host %s" % self.params['esxi_host_name'],
+            task_kwargs=task_kwargs
         )
+
         self.host = task_result['result']
         del task_result['result']
 
@@ -296,12 +282,12 @@ class VmwareHost(ModulePyvmomiBase):
     @validate_host_state
     def remove_host(self):
         if self.__host_parent_type_is_folder():
-            task = self.host.parent.Destroy_Task()
+            task_func = self.host.parent.Destroy_Task
         else:
-            task = self.host.Destroy_Task()
-        return self.__run_and_wait_for_task(
-            task=task,
-            error_msg="Failed to remove host %s" % self.params['esxi_host_name']
+            task_func = self.host.Destroy_Task
+        return self.run_and_wait_for_task(
+            task_func=task_func,
+            task_display_name="remove host %s" % self.params['esxi_host_name']
         )
 
     @validate_host_state
@@ -310,16 +296,22 @@ class VmwareHost(ModulePyvmomiBase):
             Move the host to a new folder or cluster
         """
         if self.folder:
+            task_func = self.folder.MoveIntoFolder_Task
             if self.__host_parent_type_is_folder():
-                task = self.folder.MoveIntoFolder_Task([self.host.parent])
+                task_kwargs = {'list': [self.host.parent]}
             else:
-                task = self.folder.MoveIntoFolder_Task([self.host])
+                task_kwargs = {'list': [self.host]}
         else:
-            task = self.cluster.MoveHostInto_Task(host=self.host, resourcePool=None)
+            task_func = self.cluster.MoveHostInto_Task
+            task_kwargs = {
+                'host': self.host,
+                'resourcePool': None
+            }
 
-        return self.__run_and_wait_for_task(
-            task=task,
-            error_msg="Failed to move host %s" % self.params['esxi_host_name']
+        return self.run_and_wait_for_task(
+            task_func=task_func,
+            task_kwargs=task_kwargs,
+            task_display_name="move host %s" % self.params['esxi_host_name']
         )
 
     def host_needs_to_be_moved(self):
@@ -417,7 +409,8 @@ def main():
         elif vmware_host.host_needs_to_be_moved():
             result['changed'] = True
             result['result'] = vmware_host.move_host()
-        result['host']['moid'] = vmware_host.host._GetMoId()
+        if not module.check_mode:
+            result['host']['moid'] = vmware_host.host._GetMoId()
 
     elif module.params['state'] == 'absent':
         if vmware_host.host:

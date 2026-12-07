@@ -8,7 +8,13 @@ import pytest
 from ansible_collections.vmware.vmware.plugins.module_utils._vsphere_tasks import (
     TaskError,
     VmQuestionHandler,
+    RunningTaskMonitor,
 )
+from ...common.vmware_object_mocks import MockVsphereTask
+
+from pyVmomi import vim
+
+TASKS_MODULE = 'ansible_collections.vmware.vmware.plugins.module_utils._vsphere_tasks'
 
 
 def _mock_vm_with_question(question_id="0", message_id="msg.uuid.altered",
@@ -92,3 +98,42 @@ class TestVmQuestionHandler():
             handler.handle_vm_questions()
 
         vm.AnswerVM.assert_not_called()
+
+
+class TestRunningTaskMonitor():
+
+    def test_success(self):
+        task = MockVsphereTask()
+
+        success, result = RunningTaskMonitor(task).wait_for_completion()
+        assert success is True
+        assert result['result'] == 'result'
+        assert result['state'] == vim.TaskInfo.State.success
+
+    @pytest.mark.parametrize("timeout, elapsed_times, expected_sleeps", [
+        # timeout defaults to 3600 when not set
+        (None, [0, 3599, 3600], 1),
+        # explicit timeout is respected
+        (10, [0, 9, 10], 1),
+        (10, [0, 10], 0),
+    ])
+    def test_timeout(self, timeout, elapsed_times, expected_sleeps):
+        task = MockVsphereTask()
+        task.info.state = vim.TaskInfo.State.running
+
+        with mock.patch(TASKS_MODULE + '.time') as mock_time:
+            mock_time.time.side_effect = elapsed_times
+            with pytest.raises(TaskError, match='Timeout'):
+                RunningTaskMonitor(task).wait_for_completion(timeout=timeout)
+
+        assert mock_time.sleep.call_count == expected_sleeps
+
+    def test_task_error(self):
+        task = MockVsphereTask()
+        task.info.state = vim.TaskInfo.State.error
+        task.info.error = vim.fault.InvalidLogin(msg='bad login')
+
+        with pytest.raises(TaskError, match='bad login') as e:
+            RunningTaskMonitor(task).wait_for_completion()
+
+        assert e.value.parent_error is task.info.error
