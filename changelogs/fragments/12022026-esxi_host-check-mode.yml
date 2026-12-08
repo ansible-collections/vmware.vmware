@@ -1,4 +1,0 @@
----
-bugfixes:
-  - esxi_host - Fix check mode support. Previously, the module would add, remove, or move ESXi hosts even when run in check mode
-    (https://github.com/ansible-collections/vmware.vmware/issues/459).
