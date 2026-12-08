@@ -4,6 +4,19 @@ vmware.vmware Release Notes
 
 .. contents:: Topics
 
+v2.14.0
+=======
+
+Minor Changes
+-------------
+
+- vm_apply_customization - Add option ``windows_sysprep_text`` to apply a complete Windows Sysprep answer file (``vim.vm.customization.SysprepText``). This covers settings the structured ``windows_sysprep`` options cannot express, and replaces the ``sysprep_xml`` option of the removed ``vmware.vmware_rest.vcenter_vm_guest_customization`` module (https://github.com/ansible-collections/vmware.vmware/issues/454).
+
+Bugfixes
+--------
+
+- esxi_host - Fix check mode support. Previously, the module would add, remove, or move ESXi hosts even when run in check mode (https://github.com/ansible-collections/vmware.vmware/issues/459).
+
 v2.13.0
 =======
 
