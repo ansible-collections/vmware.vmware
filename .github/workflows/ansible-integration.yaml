@@ -7,6 +7,11 @@ on:
     branches:
       - main
       - "release-\\d.\\d"
+  # Weekly full-suite run against the vCenter lab to catch regressions that
+  # PR change detection never exercises. 03:00 UTC on Sunday is Saturday
+  # night in North America (22:00 EST / 23:00 EDT).
+  schedule:
+    - cron: "0 3 * * 0"
 
 permissions:
   contents: read
@@ -21,10 +26,12 @@ env:
 jobs:
   prepare_matrix:
     runs-on: ubuntu-latest
-    # this environment requires approval to prevent abuse of the vCenter lab. It is used on this stage so you
+    # this environment requires approval to prevent abuse of the vCenter lab. It is only used for
+    # pull_request_target events, since those run untrusted PR code, and it is placed on this stage so you
     # only need to approve the workflow once, and then can re-run the jobs if there are failures. If new changes
-    # are pushed, approval is required again.
-    environment: eco-vcenter
+    # are pushed to the PR, approval is required again. Trusted events (push, schedule) resolve to an
+    # empty name, which GitHub treats as no environment, so they run without approval.
+    environment: ${{ github.event_name == 'pull_request_target' && 'eco-vcenter' || '' }}
     outputs:
       groups: ${{ steps.set-matrix.outputs.groups }}
     steps:
@@ -61,8 +68,9 @@ jobs:
 
           run_all=false
           if [ "${GITHUB_EVENT_NAME}" != "pull_request_target" ]; then
-            # Pushes to official branches: ansible-test refuses change detection
-            # against an official branch, so run everything.
+            # Pushes to official branches and scheduled runs: ansible-test
+            # refuses change detection against an official branch, so run
+            # everything.
             run_all=true
           else
             # Make the base branch available locally for both the diff below and
