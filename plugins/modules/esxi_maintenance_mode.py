@@ -48,7 +48,8 @@ options:
         type: bool
     timeout:
         description:
-            - Specify a timeout for the operation.
+            - Specify a timeout for the operation, in seconds.
+            - If this is V(0), vCenter does not apply a timeout and the module waits for up to one hour.
         required: false
         default: 0
         type: int
@@ -172,7 +173,9 @@ class EsxiMaintenanceModeModule(ModulePyvmomiBase):
                 self.module.params['evacuate'],
                 spec
             )
-            _, task_result = RunningTaskMonitor(task).wait_for_completion()   # pylint: disable=disallowed-name
+            _, task_result = RunningTaskMonitor(task).wait_for_completion(  # pylint: disable=disallowed-name
+                timeout=self.params["timeout"] or None
+            )
         except (vmodl.RuntimeFault, vmodl.MethodFault)as vmodl_fault:
             self.module.fail_json(msg=to_native(vmodl_fault.msg))
         except TaskError as task_e:
@@ -194,7 +197,9 @@ class EsxiMaintenanceModeModule(ModulePyvmomiBase):
         """
         try:
             task = self.host.ExitMaintenanceMode_Task(self.module.params['timeout'])
-            _, task_result = RunningTaskMonitor(task).wait_for_completion()   # pylint: disable=disallowed-name
+            _, task_result = RunningTaskMonitor(task).wait_for_completion(  # pylint: disable=disallowed-name
+                timeout=self.params["timeout"] or None
+            )
         except (vmodl.RuntimeFault, vmodl.MethodFault)as vmodl_fault:
             self.module.fail_json(msg=to_native(vmodl_fault.msg))
         except TaskError as task_e:
