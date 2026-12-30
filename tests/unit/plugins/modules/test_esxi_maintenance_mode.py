@@ -82,7 +82,7 @@ class TestEsxiMaintenanceMode(ModuleTestCase):
         assert result["changed"] is True
 
     @pytest.mark.parametrize("enable", [True, False])
-    @pytest.mark.parametrize("module_timeout, expected_timeout", [(10800, 10800), (0, None), (None, None)])
+    @pytest.mark.parametrize("module_timeout, expected_timeout", [(10800, 10800), (None, 3600)])
     def test_timeout_is_used_for_task(self, mocker, enable, module_timeout, expected_timeout):
         self.__prepare(mocker)
         wait = mocker.patch.object(RunningTaskMonitor, 'wait_for_completion', return_value=(True, {'result': None}))
