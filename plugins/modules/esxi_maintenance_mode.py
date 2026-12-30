@@ -48,9 +48,9 @@ options:
         type: bool
     timeout:
         description:
-            - Specify a timeout for the operation.
+            - The timeout in seconds for the module to wait for the host to enter or leave maintenance mode.
         required: false
-        default: 0
+        default: 3600
         type: int
 
 
@@ -172,7 +172,9 @@ class EsxiMaintenanceModeModule(ModulePyvmomiBase):
                 self.module.params['evacuate'],
                 spec
             )
-            _, task_result = RunningTaskMonitor(task).wait_for_completion()   # pylint: disable=disallowed-name
+            _, task_result = RunningTaskMonitor(task).wait_for_completion(  # pylint: disable=disallowed-name
+                timeout=self.params["timeout"]
+            )
         except (vmodl.RuntimeFault, vmodl.MethodFault)as vmodl_fault:
             self.module.fail_json(msg=to_native(vmodl_fault.msg))
         except TaskError as task_e:
@@ -194,7 +196,9 @@ class EsxiMaintenanceModeModule(ModulePyvmomiBase):
         """
         try:
             task = self.host.ExitMaintenanceMode_Task(self.module.params['timeout'])
-            _, task_result = RunningTaskMonitor(task).wait_for_completion()   # pylint: disable=disallowed-name
+            _, task_result = RunningTaskMonitor(task).wait_for_completion(  # pylint: disable=disallowed-name
+                timeout=self.params["timeout"]
+            )
         except (vmodl.RuntimeFault, vmodl.MethodFault)as vmodl_fault:
             self.module.fail_json(msg=to_native(vmodl_fault.msg))
         except TaskError as task_e:
@@ -216,7 +220,7 @@ def main():
                 vsan_compliance_mode=dict(type='str', required=False, choices=['ensureObjectAccessibility', 'evacuateAllData', 'noAction']),
                 enable_maintenance_mode=dict(type='bool', default=True),
                 evacuate=dict(type='bool', default=False),
-                timeout=dict(type='int', default=0),
+                timeout=dict(type='int', default=3600),
             )
         },
         supports_check_mode=True,

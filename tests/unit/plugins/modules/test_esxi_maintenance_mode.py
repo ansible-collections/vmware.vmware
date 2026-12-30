@@ -11,6 +11,9 @@ from ansible_collections.vmware.vmware.plugins.modules.esxi_maintenance_mode imp
 from ansible_collections.vmware.vmware.plugins.module_utils.clients.pyvmomi import (
     PyvmomiClient
 )
+from ansible_collections.vmware.vmware.plugins.module_utils._vsphere_tasks import (
+    RunningTaskMonitor
+)
 from ...common.utils import (
     run_module, ModuleTestCase
 )
@@ -77,3 +80,19 @@ class TestEsxiMaintenanceMode(ModuleTestCase):
 
         result = run_module(module_entry=module_main, module_args=module_args)
         assert result["changed"] is True
+
+    @pytest.mark.parametrize("enable", [True, False])
+    @pytest.mark.parametrize("module_timeout, expected_timeout", [(10800, 10800), (None, 3600)])
+    def test_timeout_is_used_for_task(self, mocker, enable, module_timeout, expected_timeout):
+        self.__prepare(mocker)
+        wait = mocker.patch.object(RunningTaskMonitor, 'wait_for_completion', return_value=(True, {'result': None}))
+        self.test_esxi.runtime.inMaintenanceMode = not enable
+
+        module_args = dict(name=self.test_esxi.name, enable_maintenance_mode=enable)
+        if module_timeout is not None:
+            module_args["timeout"] = module_timeout
+
+        result = run_module(module_entry=module_main, module_args=module_args)
+
+        assert result["changed"] is True
+        wait.assert_called_once_with(timeout=expected_timeout)

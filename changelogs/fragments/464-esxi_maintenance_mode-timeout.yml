@@ -1,0 +1,2 @@
+bugfixes:
+  - esxi_maintenance_mode - Wait for up to O(timeout) seconds instead of always failing after one hour. The default is now 3600 instead of 0 (https://github.com/ansible-collections/vmware.vmware/issues/464).
